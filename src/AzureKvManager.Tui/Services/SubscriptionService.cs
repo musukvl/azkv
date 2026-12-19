@@ -1,10 +1,8 @@
-using System.Diagnostics;
-
 namespace AzureKvManager.Tui.Services;
 
-public sealed class SubscriptionService
+public static class SubscriptionService
 {
-    public bool TrySetSubscription(string subscription, out string? error)
+    public static bool TrySetSubscription(string subscription, out string? error)
     {
         error = null;
 
@@ -15,41 +13,11 @@ public sealed class SubscriptionService
 
         try
         {
-            var processInfo = new ProcessStartInfo
-            {
-                FileName = "az",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            processInfo.ArgumentList.Add("account");
-            processInfo.ArgumentList.Add("set");
-            processInfo.ArgumentList.Add("--subscription");
-            processInfo.ArgumentList.Add(subscription);
-
-            using var process = Process.Start(processInfo);
-            if (process is null)
-            {
-                error = "Failed to start Azure CLI process.";
-                return false;
-            }
-
-            process.WaitForExit();
-            if (process.ExitCode == 0)
-            {
-                return true;
-            }
-
-            error = process.StandardError.ReadToEnd().Trim();
-            if (string.IsNullOrWhiteSpace(error))
-            {
-                error = "Failed to switch Azure subscription.";
-            }
-
-            return false;
+            // Runs before the TUI starts, so there is no synchronization context to deadlock on.
+            AzCliRunner.RunAsync("account", "set", "--subscription", subscription).GetAwaiter().GetResult();
+            return true;
         }
-        catch (Exception ex)
+        catch (AzureCliException ex)
         {
             error = ex.Message;
             return false;

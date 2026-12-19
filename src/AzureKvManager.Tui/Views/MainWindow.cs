@@ -180,44 +180,32 @@ public class MainWindow : Window
             return;
         }
 
-        using var dialog = new AddVersionDialog(_viewModel.SelectedSecretName);
+        using var dialog = SecretFormDialog.ForNewVersion(_viewModel.SelectedSecretName);
         _app.Run(dialog);
 
-        if (dialog.Result is null)
+        if (dialog.Result is { } form)
         {
-            return;
+            _ = CreateVersionAsync(_viewModel.SelectedVaultName, _viewModel.SelectedSecretName, form);
         }
-
-        _ = CreateVersionAsync(dialog.Result);
     }
 
-    private async Task CreateVersionAsync(AddVersionResult addResult)
+    private async Task CreateVersionAsync(string vaultName, string secretName, SecretFormResult form)
     {
-        var vaultName = _viewModel.SelectedVaultName;
-        var secretName = _viewModel.SelectedSecretName;
-        if (vaultName is null || secretName is null) return;
+        UpdateStatus($"Creating version for secret '{secretName}'...");
 
-        _app.Invoke(() => UpdateStatus($"Creating version for secret '{secretName}'..."));
+        var result = await _viewModel.Versions.CreateVersionAsync(vaultName, secretName, form.Value, form.ContentType, form.ExpiresAt);
 
-        var result = await _viewModel.Versions.CreateVersionAsync(vaultName, secretName, addResult.Value, addResult.ContentType, addResult.ExpiresAt);
-
-        if (result.Success)
-        {
-            _app.Invoke(() =>
-            {
-                UpdateStatus($"Version created for secret '{secretName}'.");
-                MessageBox.Query(_app, "Success", $"New version of '{secretName}' has been created successfully!", "OK");
-            });
-
-            await _versionsPanel.RefreshAsync(vaultName, secretName);
-            return;
-        }
-
-        _app.Invoke(() =>
+        if (!result.Success)
         {
             var errorMessage = result.ErrorMessage ?? $"Failed to create new version for '{secretName}'";
             UpdateStatus($"Error creating version for secret '{secretName}': {errorMessage}");
-        });
+            return;
+        }
+
+        UpdateStatus($"Version created for secret '{secretName}'.");
+        MessageBox.Query(_app, "Success", $"New version of '{secretName}' has been created successfully!", "OK");
+
+        await _versionsPanel.LoadForSecretAsync(vaultName, secretName);
     }
 
     private void SwitchTheme(string themeName)
@@ -238,7 +226,7 @@ public class MainWindow : Window
             "- Arrow keys: Navigate within lists\n" +
             "- Enter: Select item\n" +
             "- Ctrl+C / Alt+C: Copy secret value\n" +
-            "- Ctrl+Q / Alt+F4: Quit",
+            "- Ctrl+Q / Esc: Quit",
             "OK");
     }
 
@@ -246,7 +234,7 @@ public class MainWindow : Window
     {
         if (IsProgressMessage(message))
         {
-            ClearActiveError();
+            _activeErrorDetails = null;
             StartSpinner(message);
             return;
         }
@@ -255,12 +243,12 @@ public class MainWindow : Window
 
         if (IsErrorMessage(message))
         {
-            SetActiveError(message);
+            _activeErrorDetails = message;
             SetStatusLine($"! {message} (click status for details)");
             return;
         }
 
-        ClearActiveError();
+        _activeErrorDetails = null;
         SetStatusLine(message);
     }
 
@@ -284,16 +272,6 @@ public class MainWindow : Window
     private static bool IsErrorMessage(string message)
     {
         return message.StartsWith("Error", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void SetActiveError(string message)
-    {
-        _activeErrorDetails = message;
-    }
-
-    private void ClearActiveError()
-    {
-        _activeErrorDetails = null;
     }
 
     private void OnStatusShortcutActivated()

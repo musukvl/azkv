@@ -1,4 +1,4 @@
-using System.Threading;
+using System.Diagnostics.CodeAnalysis;
 using AzureKvManager.Tui.Models;
 using AzureKvManager.Tui.Services;
 
@@ -25,22 +25,19 @@ public sealed class SecretDetailsViewModel
 
     public string? CopyableValue { get; private set; }
 
+    [MemberNotNullWhen(true, nameof(CopyableValue))]
     public bool CanCopy => !string.IsNullOrWhiteSpace(CopyableValue);
 
     public string? SelectedVersionId { get; private set; }
 
-    public void Clear(bool clearValue = true)
+    public void Clear()
     {
         Interlocked.Increment(ref _loadGeneration);
         SelectedVersionId = null;
         ContentTypeText = string.Empty;
         ExpirationText = "Expiration: (select a version)";
         CopyableValue = null;
-
-        if (clearValue)
-        {
-            ValueText = string.Empty;
-        }
+        ValueText = string.Empty;
 
         StateChanged?.Invoke();
     }

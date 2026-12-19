@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AzureKvManager.Tui.Models;
 using AzureKvManager.Tui.Services;
 
@@ -19,8 +20,6 @@ public sealed class KeyVaultsViewModel
     public IReadOnlyList<KeyVault> AllKeyVaults => _allKeyVaults;
 
     public IReadOnlyList<KeyVault> FilteredKeyVaults => _filteredKeyVaults;
-
-    public KeyVault? SelectedKeyVault { get; private set; }
 
     public string FilterText { get; private set; } = string.Empty;
 
@@ -56,30 +55,12 @@ public sealed class KeyVaultsViewModel
                 .ToList();
         }
 
-        if (SelectedKeyVault is not null && _filteredKeyVaults.All(kv => kv.Name != SelectedKeyVault.Name))
-        {
-            SelectedKeyVault = null;
-        }
-
         StateChanged?.Invoke();
     }
 
-    public bool TrySelectByIndex(int index, out KeyVault? selectedKeyVault)
+    public bool TryGetAt(int index, [NotNullWhen(true)] out KeyVault? keyVault)
     {
-        selectedKeyVault = null;
-
-        if (index < 0 || index >= _filteredKeyVaults.Count)
-        {
-            return false;
-        }
-
-        SelectedKeyVault = _filteredKeyVaults[index];
-        selectedKeyVault = SelectedKeyVault;
-        return true;
-    }
-
-    public void ClearSelection()
-    {
-        SelectedKeyVault = null;
+        keyVault = index >= 0 && index < _filteredKeyVaults.Count ? _filteredKeyVaults[index] : null;
+        return keyVault is not null;
     }
 }

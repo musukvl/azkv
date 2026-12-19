@@ -1,4 +1,4 @@
-using System.Threading;
+using System.Diagnostics.CodeAnalysis;
 using AzureKvManager.Tui.Models;
 using AzureKvManager.Tui.Services;
 
@@ -22,13 +22,10 @@ public sealed class SecretsViewModel
 
     public IReadOnlyList<Secret> FilteredSecrets => _filteredSecrets;
 
-    public Secret? SelectedSecret { get; private set; }
-
     public string FilterText { get; private set; } = string.Empty;
 
     public void ClearForVaultSwitch()
     {
-        SelectedSecret = null;
         FilterText = string.Empty;
         _allSecrets = [];
         _filteredSecrets = [];
@@ -38,8 +35,6 @@ public sealed class SecretsViewModel
 
     public async Task<OperationResult> LoadForVaultAsync(string vaultName)
     {
-        SelectedSecret = null;
-
         var requestGeneration = Interlocked.Increment(ref _loadGeneration);
 
         try
@@ -79,32 +74,13 @@ public sealed class SecretsViewModel
                 .ToList();
         }
 
-        if (SelectedSecret is not null &&
-            !_filteredSecrets.Any(secret => secret.Name == SelectedSecret.Name))
-        {
-            SelectedSecret = null;
-        }
-
         StateChanged?.Invoke();
     }
 
-    public bool TrySelectByIndex(int index, out Secret? selectedSecret)
+    public bool TryGetAt(int index, [NotNullWhen(true)] out Secret? secret)
     {
-        selectedSecret = null;
-
-        if (index < 0 || index >= _filteredSecrets.Count)
-        {
-            return false;
-        }
-
-        SelectedSecret = _filteredSecrets[index];
-        selectedSecret = SelectedSecret;
-        return true;
-    }
-
-    public async Task<OperationResult> RefreshAsync(string vaultName)
-    {
-        return await LoadForVaultAsync(vaultName);
+        secret = index >= 0 && index < _filteredSecrets.Count ? _filteredSecrets[index] : null;
+        return secret is not null;
     }
 
     public async Task<OperationResult> CreateSecretAsync(string vaultName, string name, string value, string? contentType, DateTime? expiresAt)

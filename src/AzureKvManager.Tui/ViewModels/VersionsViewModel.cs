@@ -1,4 +1,4 @@
-using System.Threading;
+using System.Diagnostics.CodeAnalysis;
 using AzureKvManager.Tui.Models;
 using AzureKvManager.Tui.Services;
 
@@ -19,11 +19,8 @@ public sealed class VersionsViewModel
 
     public IReadOnlyList<SecretVersion> Versions => _versions;
 
-    public SecretVersion? SelectedVersion { get; private set; }
-
     public void ClearForSecretSwitch()
     {
-        SelectedVersion = null;
         _versions = [];
         Interlocked.Increment(ref _loadGeneration);
         StateChanged?.Invoke();
@@ -31,8 +28,6 @@ public sealed class VersionsViewModel
 
     public async Task<OperationResult> LoadForSecretAsync(string vaultName, string secretName)
     {
-        SelectedVersion = null;
-
         var requestGeneration = Interlocked.Increment(ref _loadGeneration);
 
         try
@@ -59,23 +54,10 @@ public sealed class VersionsViewModel
         }
     }
 
-    public bool TrySelectByIndex(int index, out SecretVersion? version)
+    public bool TryGetAt(int index, [NotNullWhen(true)] out SecretVersion? version)
     {
-        version = null;
-
-        if (index < 0 || index >= _versions.Count)
-        {
-            return false;
-        }
-
-        SelectedVersion = _versions[index];
-        version = SelectedVersion;
-        return true;
-    }
-
-    public async Task<OperationResult> RefreshAsync(string vaultName, string secretName)
-    {
-        return await LoadForSecretAsync(vaultName, secretName);
+        version = index >= 0 && index < _versions.Count ? _versions[index] : null;
+        return version is not null;
     }
 
     public async Task<OperationResult> CreateVersionAsync(string vaultName, string secretName, string value, string? contentType, DateTime? expiresAt)

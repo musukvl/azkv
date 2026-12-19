@@ -1,4 +1,3 @@
-using System.Globalization;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -80,7 +79,7 @@ public sealed class SecretsPanel : FrameView
             X = Pos.Right(addSecretButton) + 1,
             Y = Pos.Bottom(_tableView)
         };
-        reloadButton.Accepted += (s, e) => _ = ReloadSecrets();
+        reloadButton.Accepted += (s, e) => ReloadSecrets();
 
         _viewModel.StateChanged += () => _app.Invoke(RenderFromViewModel);
 
@@ -96,32 +95,32 @@ public sealed class SecretsPanel : FrameView
         // ClearForVaultSwitch on VM raises StateChanged → RenderFromViewModel
     }
 
-    public async Task LoadForVaultAsync(string vaultName)
+    public Task LoadForVaultAsync(string vaultName)
     {
         CurrentVaultName = vaultName;
+        return LoadSecretsAsync(vaultName, $"Loading secrets for kv {vaultName}...");
+    }
 
-        StatusChanged?.Invoke($"Loading secrets for kv {vaultName}...");
+    private async Task LoadSecretsAsync(string vaultName, string progressMessage)
+    {
+        StatusChanged?.Invoke(progressMessage);
 
         var result = await _viewModel.LoadForVaultAsync(vaultName);
 
-        _app.Invoke(() =>
+        if (CurrentVaultName != vaultName || result.IsStale)
         {
-            if (CurrentVaultName != vaultName || result.IsStale)
-            {
-                StatusChanged?.Invoke("Secrets load canceled.");
-                return;
-            }
+            StatusChanged?.Invoke("Secrets load canceled.");
+            return;
+        }
 
-            if (!result.Success)
-            {
-                var errorMessage = result.ErrorMessage ?? "Unknown error";
-                StatusChanged?.Invoke($"Error loading secrets for kv {vaultName}: {errorMessage}");
-                return;
-            }
+        if (!result.Success)
+        {
+            StatusChanged?.Invoke($"Error loading secrets for kv {vaultName}: {result.ErrorMessage ?? "Unknown error"}");
+            return;
+        }
 
-            // LoadForVaultAsync calls ApplyFilter internally, which raises StateChanged → RenderFromViewModel.
-            StatusChanged?.Invoke($"Secrets loaded for kv {vaultName}. ({_viewModel.AllSecrets.Count} secret(s))");
-        });
+        // LoadForVaultAsync calls ApplyFilter internally, which raises StateChanged → RenderFromViewModel.
+        StatusChanged?.Invoke($"Secrets loaded for kv {vaultName}. ({_viewModel.AllSecrets.Count} secret(s))");
     }
 
     private void RenderFromViewModel()
@@ -146,7 +145,7 @@ public sealed class SecretsPanel : FrameView
             new Dictionary<string, Func<SecretModel, object>>
             {
                 ["Secret Name"] = secret => string.IsNullOrWhiteSpace(secret.Name) ? "(unnamed secret)" : secret.Name,
-                ["Expiration"] = secret => FormatDate(secret.Expires),
+                ["Expiration"] = secret => DisplayFormat.Date(secret.Expires),
                 ["Content Type"] = secret => string.IsNullOrWhiteSpace(secret.ContentType) ? " " : secret.ContentType
             }
         );
@@ -156,12 +155,10 @@ public sealed class SecretsPanel : FrameView
 
     private void OnSecretSelectionChanged(object? sender, ValueChangedEventArgs<TableSelection?> args)
     {
-        if (!_viewModel.TrySelectByIndex(args.NewValue?.SelectedCell.Y ?? -1, out var selectedSecret) || selectedSecret is null)
+        if (_viewModel.TryGetAt(args.NewValue?.SelectedCell.Y ?? -1, out var secret))
         {
-            return;
+            SecretSelected?.Invoke(secret);
         }
-
-        SecretSelected?.Invoke(selectedSecret);
     }
 
     private void ShowAddSecretDialog()
@@ -172,46 +169,34 @@ public sealed class SecretsPanel : FrameView
             return;
         }
 
-        using var dialog = new AddSecretDialog();
+        using var dialog = SecretFormDialog.ForNewSecret();
         _app.Run(dialog);
 
-        if (dialog.Result is null)
+        if (dialog.Result is { Name: { } name } form)
         {
-            return;
+            _ = CreateSecretAsync(CurrentVaultName, name, form);
         }
-
-        _ = CreateSecretAsync(dialog.Result);
     }
 
-    private async Task CreateSecretAsync(AddSecretResult addResult)
+    private async Task CreateSecretAsync(string vaultName, string name, SecretFormResult form)
     {
-        var vaultName = CurrentVaultName;
-        if (vaultName is null) return;
+        StatusChanged?.Invoke($"Creating secret '{name}' in kv {vaultName}...");
 
-        _app.Invoke(() => StatusChanged?.Invoke($"Creating secret '{addResult.Name}' in kv {vaultName}..."));
+        var result = await _viewModel.CreateSecretAsync(vaultName, name, form.Value, form.ContentType, form.ExpiresAt);
 
-        var result = await _viewModel.CreateSecretAsync(vaultName, addResult.Name, addResult.Value, addResult.ContentType, addResult.ExpiresAt);
-
-        if (result.Success)
+        if (!result.Success)
         {
-            _app.Invoke(() =>
-            {
-                StatusChanged?.Invoke($"Secret '{addResult.Name}' created in kv {vaultName}.");
-                MessageBox.Query(_app, "Success", $"Secret '{addResult.Name}' has been created successfully!", "OK");
-            });
-
-            await RefreshAsync(vaultName);
+            StatusChanged?.Invoke($"Error creating secret '{name}': {result.ErrorMessage ?? $"Failed to create secret '{name}'"}");
             return;
         }
 
-        _app.Invoke(() =>
-        {
-            var errorMessage = result.ErrorMessage ?? $"Failed to create secret '{addResult.Name}'";
-            StatusChanged?.Invoke($"Error creating secret '{addResult.Name}': {errorMessage}");
-        });
+        StatusChanged?.Invoke($"Secret '{name}' created in kv {vaultName}.");
+        MessageBox.Query(_app, "Success", $"Secret '{name}' has been created successfully!", "OK");
+
+        await LoadSecretsAsync(vaultName, $"Reloading secrets for kv {vaultName}...");
     }
 
-    private async Task ReloadSecrets()
+    private void ReloadSecrets()
     {
         if (CurrentVaultName is null)
         {
@@ -219,36 +204,6 @@ public sealed class SecretsPanel : FrameView
             return;
         }
 
-        StatusChanged?.Invoke($"Reloading secrets for kv {CurrentVaultName}...");
-        await RefreshAsync(CurrentVaultName);
-    }
-
-    private async Task RefreshAsync(string vaultName)
-    {
-        var refreshResult = await _viewModel.RefreshAsync(vaultName);
-
-        _app.Invoke(() =>
-        {
-            if (CurrentVaultName != vaultName || refreshResult.IsStale)
-            {
-                StatusChanged?.Invoke("Secrets load canceled.");
-                return;
-            }
-
-            if (!refreshResult.Success)
-            {
-                var errorMessage = refreshResult.ErrorMessage ?? "Unknown error";
-                StatusChanged?.Invoke($"Error loading secrets for kv {vaultName}: {errorMessage}");
-                return;
-            }
-
-            // StateChanged already fired from VM → RenderFromViewModel handled the table update.
-            StatusChanged?.Invoke($"Secrets loaded for kv {vaultName}. ({_viewModel.AllSecrets.Count} secret(s))");
-        });
-    }
-
-    private static string FormatDate(DateTime? dateTime)
-    {
-        return dateTime?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? " ";
+        _ = LoadSecretsAsync(CurrentVaultName, $"Reloading secrets for kv {CurrentVaultName}...");
     }
 }

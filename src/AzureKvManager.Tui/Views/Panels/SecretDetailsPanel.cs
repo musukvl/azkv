@@ -13,10 +13,6 @@ public sealed class SecretDetailsPanel : View
     private readonly IApplication _app;
     private readonly SecretDetailsViewModel _viewModel;
     private readonly Button _copyButton;
-    private readonly FrameView _actionsFrame;
-    private readonly FrameView _contentTypeFrame;
-    private readonly FrameView _expirationFrame;
-    private readonly FrameView _valueFrame;
     private readonly MultilineTextView _contentTypeView;
     private readonly Label _expirationLabel;
     private readonly MultilineTextView _valueView;
@@ -31,7 +27,7 @@ public sealed class SecretDetailsPanel : View
 
         TabStop = TabBehavior.TabGroup;
 
-        _actionsFrame = new FrameView
+        var actionsFrame = new FrameView
         {
             Title = "Actions",
             X = 0,
@@ -60,13 +56,13 @@ public sealed class SecretDetailsPanel : View
         };
         _copyButton.Accepted += (s, e) => CopySecretValue();
 
-        _actionsFrame.Add(addVersionButton, _copyButton);
+        actionsFrame.Add(addVersionButton, _copyButton);
 
-        _contentTypeFrame = new FrameView
+        var contentTypeFrame = new FrameView
         {
             Title = "Content Type",
             X = 0,
-            Y = Pos.Bottom(_actionsFrame),
+            Y = Pos.Bottom(actionsFrame),
             Width = Dim.Fill(),
             Height = Dim.Percent(15),
             TabStop = TabBehavior.TabGroup
@@ -83,13 +79,13 @@ public sealed class SecretDetailsPanel : View
             SchemeName = "Base"
         };
 
-        _contentTypeFrame.Add(_contentTypeView);
+        contentTypeFrame.Add(_contentTypeView);
 
-        _expirationFrame = new FrameView
+        var expirationFrame = new FrameView
         {
             Title = "Expiration Date",
             X = 0,
-            Y = Pos.Bottom(_contentTypeFrame),
+            Y = Pos.Bottom(contentTypeFrame),
             Width = Dim.Fill(),
             Height = 3,
             TabStop = TabBehavior.TabGroup
@@ -103,13 +99,13 @@ public sealed class SecretDetailsPanel : View
             Width = Dim.Fill()
         };
 
-        _expirationFrame.Add(_expirationLabel);
+        expirationFrame.Add(_expirationLabel);
 
-        _valueFrame = new FrameView
+        var valueFrame = new FrameView
         {
             Title = "Secret Value",
             X = 0,
-            Y = Pos.Bottom(_expirationFrame),
+            Y = Pos.Bottom(expirationFrame),
             Width = Dim.Fill(),
             Height = Dim.Fill(),
             TabStop = TabBehavior.TabGroup
@@ -126,39 +122,34 @@ public sealed class SecretDetailsPanel : View
             SchemeName = "Base"
         };
 
-        _valueFrame.Add(_valueView);
+        valueFrame.Add(_valueView);
 
         _viewModel.StateChanged += () => _app.Invoke(RenderFromViewModel);
 
-        Add(_actionsFrame, _contentTypeFrame, _expirationFrame, _valueFrame);
+        Add(actionsFrame, contentTypeFrame, expirationFrame, valueFrame);
         RenderFromViewModel();
     }
 
     public async Task LoadVersionDetailsAsync(string vaultName, string secretName, SecretVersion version)
     {
-        var shortVer = version.Version.Length > 8 ? version.Version[..8] : version.Version;
-        _app.Invoke(() => StatusChanged?.Invoke($"Loading version {shortVer} for secret {secretName}..."));
+        StatusChanged?.Invoke($"Loading version {DisplayFormat.ShortVersion(version.Version)} for secret {secretName}...");
 
         // LoadForVersionAsync raises StateChanged at key points → RenderFromViewModel auto-updates UI
         var loadResult = await _viewModel.LoadForVersionAsync(vaultName, secretName, version);
 
-        _app.Invoke(() =>
+        if (loadResult.IsStale)
         {
-            if (loadResult.IsStale)
-            {
-                StatusChanged?.Invoke("Secret data load canceled.");
-                return;
-            }
+            StatusChanged?.Invoke("Secret data load canceled.");
+            return;
+        }
 
-            if (!loadResult.Success)
-            {
-                var errorMessage = loadResult.ErrorMessage ?? "Unknown error";
-                StatusChanged?.Invoke($"Error loading secret data for '{secretName}': {errorMessage}");
-                return;
-            }
+        if (!loadResult.Success)
+        {
+            StatusChanged?.Invoke($"Error loading secret data for '{secretName}': {loadResult.ErrorMessage ?? "Unknown error"}");
+            return;
+        }
 
-            StatusChanged?.Invoke($"Secret {secretName} data loaded.");
-        });
+        StatusChanged?.Invoke($"Secret {secretName} data loaded.");
     }
 
     private void RenderFromViewModel()
@@ -171,16 +162,18 @@ public sealed class SecretDetailsPanel : View
 
     private void CopySecretValue()
     {
-        if (!string.IsNullOrWhiteSpace(_viewModel.CopyableValue))
+        if (!_viewModel.CanCopy)
         {
-            if (_app.Clipboard is null)
-            {
-                MessageBox.ErrorQuery(_app, "Error", "Clipboard is not available.", "OK");
-                return;
-            }
-
-            _app.Clipboard.SetClipboardData(_viewModel.CopyableValue);
+            return;
         }
+
+        if (_app.Clipboard is null)
+        {
+            MessageBox.ErrorQuery(_app, "Error", "Clipboard is not available.", "OK");
+            return;
+        }
+
+        _app.Clipboard.SetClipboardData(_viewModel.CopyableValue);
     }
 
     private sealed class SecretValueTextView : MultilineTextView

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -47,40 +46,26 @@ public sealed class VersionsPanel : FrameView
         Add(_tableView);
     }
 
-    public void Clear()
-    {
-        // ClearForSecretSwitch on VM raises StateChanged → RenderFromViewModel
-    }
-
     public async Task LoadForSecretAsync(string vaultName, string secretName)
     {
-        _app.Invoke(() => StatusChanged?.Invoke($"Loading versions for secret {secretName}..."));
+        StatusChanged?.Invoke($"Loading versions for secret {secretName}...");
 
         var result = await _viewModel.LoadForSecretAsync(vaultName, secretName);
 
-        _app.Invoke(() =>
+        if (result.IsStale)
         {
-            if (result.IsStale)
-            {
-                StatusChanged?.Invoke("Versions load canceled.");
-                return;
-            }
+            StatusChanged?.Invoke("Versions load canceled.");
+            return;
+        }
 
-            if (!result.Success)
-            {
-                var errorMessage = result.ErrorMessage ?? "Unknown error";
-                StatusChanged?.Invoke($"Error loading versions for secret {secretName}: {errorMessage}");
-                return;
-            }
+        if (!result.Success)
+        {
+            StatusChanged?.Invoke($"Error loading versions for secret {secretName}: {result.ErrorMessage ?? "Unknown error"}");
+            return;
+        }
 
-            // StateChanged already fired from VM → RenderFromViewModel handled the table.
-            StatusChanged?.Invoke($"Versions loaded for secret {secretName}. ({_viewModel.Versions.Count} version(s))");
-        });
-    }
-
-    public async Task RefreshAsync(string vaultName, string secretName)
-    {
-        await LoadForSecretAsync(vaultName, secretName);
+        // StateChanged already fired from VM → RenderFromViewModel handled the table.
+        StatusChanged?.Invoke($"Versions loaded for secret {secretName}. ({_viewModel.Versions.Count} version(s))");
     }
 
     private void RenderFromViewModel()
@@ -101,9 +86,9 @@ public sealed class VersionsPanel : FrameView
             snapshot,
             new Dictionary<string, Func<SecretVersion, object>>
             {
-                ["Version"] = version => ShortVersion(version.Version),
-                ["Created"] = version => FormatDate(version.Created),
-                ["Expires"] = version => FormatDate(version.Expires)
+                ["Version"] = version => DisplayFormat.ShortVersion(version.Version),
+                ["Created"] = version => DisplayFormat.Date(version.Created),
+                ["Expires"] = version => DisplayFormat.Date(version.Expires)
             }
         );
 
@@ -112,26 +97,9 @@ public sealed class VersionsPanel : FrameView
 
     private void OnVersionSelectionChanged(object? sender, ValueChangedEventArgs<TableSelection?> args)
     {
-        if (!_viewModel.TrySelectByIndex(args.NewValue?.SelectedCell.Y ?? -1, out var selectedVersion) || selectedVersion is null)
+        if (_viewModel.TryGetAt(args.NewValue?.SelectedCell.Y ?? -1, out var version))
         {
-            return;
+            VersionSelected?.Invoke(version);
         }
-
-        VersionSelected?.Invoke(selectedVersion);
-    }
-
-    private static string ShortVersion(string version)
-    {
-        if (string.IsNullOrWhiteSpace(version))
-        {
-            return " ";
-        }
-
-        return version.Substring(0, Math.Min(8, version.Length));
-    }
-
-    private static string FormatDate(DateTime? dateTime)
-    {
-        return dateTime?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? " ";
     }
 }

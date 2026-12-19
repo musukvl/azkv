@@ -54,8 +54,7 @@ class Program
     {
         if (!string.IsNullOrEmpty(subscription))
         {
-            var subscriptionService = new SubscriptionService();
-            if (!subscriptionService.TrySetSubscription(subscription, out var errorMessage))
+            if (!SubscriptionService.TrySetSubscription(subscription, out var errorMessage))
             {
                 AnsiConsole.MarkupLine($"[red]Failed to switch subscription:[/] {errorMessage}");
                 return 1;
@@ -66,6 +65,11 @@ class Program
         var mainWindowViewModel = new MainWindowViewModel(azureService);
 
         ThemeProvider.Initialize();
+
+        // Terminal.Gui v2 binds Quit to Esc only; keep Esc (also closes dialogs) and add the advertised Ctrl+Q.
+        Application.SetDefaultKeyBinding(
+            Terminal.Gui.Input.Command.Quit,
+            Terminal.Gui.Input.Bind.All(Terminal.Gui.Input.Key.Esc, Terminal.Gui.Input.Key.Q.WithCtrl));
 
         using IApplication app = Application.Create().Init();
 
@@ -112,7 +116,7 @@ class Program
         
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[bold]USAGE:[/]");
-        AnsiConsole.MarkupLine("  azurekv [[OPTIONS]] [[FILTER]]");
+        AnsiConsole.MarkupLine("  azkv [[OPTIONS]] [[FILTER]]");
         AnsiConsole.WriteLine();
         
         AnsiConsole.MarkupLine("[bold]OPTIONS:[/]");
@@ -128,18 +132,18 @@ class Program
         AnsiConsole.WriteLine();
         
         AnsiConsole.MarkupLine("[bold]EXAMPLES:[/]");
-        AnsiConsole.MarkupLine("  azurekv                          Launch without any filters");
-        AnsiConsole.MarkupLine("  azurekv bip                      Launch with 'bip' filter applied to Key Vaults");
-        AnsiConsole.MarkupLine("  azurekv -s my-subscription       Switch subscription before launching");
-        AnsiConsole.MarkupLine("  azurekv -s my-sub prod           Switch subscription and filter by 'prod'");
-        AnsiConsole.MarkupLine("  azurekv -t Dark                  Launch with Dark theme");
-        AnsiConsole.MarkupLine("  azurekv -t \"Amber Phosphor\"    Launch with Amber Phosphor theme");
+        AnsiConsole.MarkupLine("  azkv                             Launch without any filters");
+        AnsiConsole.MarkupLine("  azkv bip                         Launch with 'bip' filter applied to Key Vaults");
+        AnsiConsole.MarkupLine("  azkv -s my-subscription          Switch subscription before launching");
+        AnsiConsole.MarkupLine("  azkv -s my-sub prod              Switch subscription and filter by 'prod'");
+        AnsiConsole.MarkupLine("  azkv -t Dark                     Launch with Dark theme");
+        AnsiConsole.MarkupLine("  azkv -t \"Amber Phosphor\"         Launch with Amber Phosphor theme");
         AnsiConsole.WriteLine();
         
         AnsiConsole.MarkupLine("[bold]NAVIGATION:[/]");
         AnsiConsole.MarkupLine("  [dim]Tab/Shift+Tab[/]              Move between controls");
         AnsiConsole.MarkupLine("  [dim]Arrow keys[/]                 Navigate within lists");
         AnsiConsole.MarkupLine("  [dim]Enter[/]                      Select item");
-        AnsiConsole.MarkupLine("  [dim]Ctrl+Q / Alt+F4[/]            Quit application");
+        AnsiConsole.MarkupLine("  [dim]Ctrl+Q / Esc[/]               Quit application");
     }
 }

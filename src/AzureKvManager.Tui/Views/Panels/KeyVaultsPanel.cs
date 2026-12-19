@@ -66,39 +66,27 @@ public sealed class KeyVaultsPanel : FrameView
 
     public async Task RefreshKeyVaultsAsync()
     {
-        _app.Invoke(() =>
-        {
-            StatusChanged?.Invoke("Loading Key Vaults...");
-            _listView.SetSource(new ObservableCollection<string> { "Loading..." });
-        });
+        StatusChanged?.Invoke("Loading Key Vaults...");
+        _listView.SetSource(new ObservableCollection<string> { "Loading..." });
 
+        // Run() installs Terminal.Gui's synchronization context, so this continuation resumes on the UI thread.
         var result = await _viewModel.RefreshAsync();
 
-        _app.Invoke(() =>
+        if (!result.Success)
         {
-            if (result.IsStale)
-            {
-                StatusChanged?.Invoke("Key Vaults load canceled.");
-                return;
-            }
+            StatusChanged?.Invoke($"Error loading Key Vaults: {result.ErrorMessage ?? "Unknown error"}");
+            return;
+        }
 
-            if (!result.Success)
-            {
-                var errorMessage = result.ErrorMessage ?? "Unknown error";
-                StatusChanged?.Invoke($"Error loading Key Vaults: {errorMessage}");
-                return;
-            }
+        // RefreshAsync calls ApplyFilter internally, which raises StateChanged → RenderFromViewModel.
+        if (_viewModel.AllKeyVaults.Count == 0)
+        {
+            _listView.SetSource(new ObservableCollection<string> { "No Key Vaults found" });
+            StatusChanged?.Invoke("Key Vaults loaded. No Key Vaults found.");
+            return;
+        }
 
-            // RefreshAsync calls ApplyFilter internally, which raises StateChanged → RenderFromViewModel.
-            if (_viewModel.AllKeyVaults.Count == 0)
-            {
-                _listView.SetSource(new ObservableCollection<string> { "No Key Vaults found" });
-                StatusChanged?.Invoke("Key Vaults loaded. No Key Vaults found.");
-                return;
-            }
-
-            StatusChanged?.Invoke("Key Vaults loaded.");
-        });
+        StatusChanged?.Invoke("Key Vaults loaded.");
     }
 
     private void RenderFromViewModel()
@@ -112,17 +100,9 @@ public sealed class KeyVaultsPanel : FrameView
 
     private void OnKeyVaultSelectionChanged(object? sender, ValueChangedEventArgs<int?> args)
     {
-        if (!args.NewValue.HasValue)
+        if (args.NewValue is { } index && _viewModel.TryGetAt(index, out var keyVault))
         {
-            return;
+            KeyVaultSelected?.Invoke(keyVault);
         }
-
-        if (!_viewModel.TrySelectByIndex(args.NewValue.Value, out var selectedKeyVault) ||
-            selectedKeyVault is null)
-        {
-            return;
-        }
-
-        KeyVaultSelected?.Invoke(selectedKeyVault);
     }
 }
